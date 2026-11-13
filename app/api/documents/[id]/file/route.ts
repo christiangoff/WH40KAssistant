@@ -8,6 +8,15 @@ import { Readable } from "stream";
 
 const UPLOADS_DIR = path.join(process.cwd(), "data", "uploads");
 
+const SAFE_INLINE_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "text/plain",
+]);
+
 interface DocRow {
   id: number;
   name: string;
@@ -46,12 +55,25 @@ export async function GET(
   const stream = createReadStream(filePath);
   const webStream = Readable.toWeb(stream) as ReadableStream;
 
+  // The stored mimetype is whatever the uploader's browser claimed, so only types that can't
+  // run script are rendered inline. Any other text/* (HTML, SVG-as-text, ...) is shown as plain
+  // text, and everything else (incl. image/svg+xml) is forced to download — otherwise an uploaded
+  // HTML file would execute on this origin with the viewer's session.
+  const safeInline = SAFE_INLINE_TYPES.has(doc.mimetype);
+  const contentType = safeInline
+    ? doc.mimetype
+    : doc.mimetype.startsWith("text/")
+      ? "text/plain; charset=utf-8"
+      : "application/octet-stream";
+  const disposition = safeInline || doc.mimetype.startsWith("text/") ? "inline" : "attachment";
+
   return new Response(webStream, {
     headers: {
-      "Content-Type": doc.mimetype,
-      "Content-Disposition": `inline; filename="${encodeURIComponent(doc.original_filename)}"`,
+      "Content-Type": contentType,
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(doc.original_filename)}`,
       "Content-Length": fileStat.size.toString(),
       "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

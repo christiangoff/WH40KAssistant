@@ -9,6 +9,11 @@ import { Readable } from "stream";
 
 const UPLOADS_DIR = path.join(process.cwd(), "data", "uploads");
 
+// Matches experimental.proxyClientMaxBodySize in next.config.ts — the proxy only buffers that
+// much of a request body, so anything larger would arrive truncated anyway.
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const TOO_LARGE = { error: "File is too large (max 100 MB)" };
+
 export async function GET(request: NextRequest) {
   const user = getUserFromRequest(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -46,6 +51,10 @@ export async function POST(request: NextRequest) {
   }
 
   const contentType = request.headers.get("content-type") ?? "";
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (declaredLength > MAX_UPLOAD_BYTES) {
+    return NextResponse.json(TOO_LARGE, { status: 413 });
+  }
 
   // Read the full body first (must happen outside the Promise callback since it's async).
   // Streaming directly from request.body fails under Turbopack — arrayBuffer() uses
@@ -60,8 +69,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (rawBody.byteLength > MAX_UPLOAD_BYTES) {
+    return NextResponse.json(TOO_LARGE, { status: 413 });
+  }
+
   return new Promise<NextResponse>((resolve) => {
-    const bb = Busboy({ headers: { "content-type": contentType } });
+    const bb = Busboy({ headers: { "content-type": contentType }, limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
+    let tooLarge = false;
 
     const chunks: Buffer[] = [];
     let originalFilename = "";
@@ -74,6 +88,9 @@ export async function POST(request: NextRequest) {
       originalFilename = info.filename;
       mimetype = info.mimeType || "application/octet-stream";
       stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      stream.on("limit", () => {
+        tooLarge = true;
+      });
       stream.on("error", (err: Error) => {
         resolve(NextResponse.json({ error: `Stream error: ${err.message}` }, { status: 500 }));
       });
@@ -84,6 +101,10 @@ export async function POST(request: NextRequest) {
     });
 
     bb.on("finish", async () => {
+      if (tooLarge) {
+        resolve(NextResponse.json(TOO_LARGE, { status: 413 }));
+        return;
+      }
       if (!fileReceived || chunks.length === 0) {
         resolve(NextResponse.json({ error: "No file received" }, { status: 400 }));
         return;

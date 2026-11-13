@@ -25,7 +25,12 @@ function formatSize(bytes: number): string {
 }
 
 function isInlineViewable(mimetype: string): boolean {
-  return mimetype === "application/pdf" || mimetype.startsWith("image/") || mimetype.startsWith("text/");
+  return mimetype === "application/pdf" || isInlineImage(mimetype) || mimetype.startsWith("text/");
+}
+
+// Mirrors SAFE_INLINE_TYPES in app/api/documents/[id]/file/route.ts — SVG is served as a download.
+function isInlineImage(mimetype: string): boolean {
+  return ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(mimetype);
 }
 
 function DocViewer({ doc, onBack }: { doc: Doc; onBack: () => void }) {
@@ -39,7 +44,7 @@ function DocViewer({ doc, onBack }: { doc: Doc; onBack: () => void }) {
           className="text-xs text-amber-400 hover:text-amber-300 shrink-0">Open in new tab ↗</a>
       </div>
       <div className="flex-1 min-h-0 bg-gray-950">
-        {doc.mimetype.startsWith("image/") ? (
+        {isInlineImage(doc.mimetype) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt={doc.name} className="w-full h-full object-contain" />
         ) : isInlineViewable(doc.mimetype) ? (
