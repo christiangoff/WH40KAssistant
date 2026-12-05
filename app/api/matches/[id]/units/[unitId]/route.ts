@@ -16,8 +16,7 @@ export async function PUT(
     const existing = db.prepare(`
       SELECT mu.id FROM match_units mu
       JOIN matches m ON m.id = mu.match_id
-      JOIN armies a ON a.id = m.army_id
-      WHERE mu.id = ? AND mu.match_id = ? AND a.user_id = ?
+      WHERE mu.id = ? AND mu.match_id = ? AND m.user_id = ?
     `).get(unitId, id, user.id);
     if (!existing) return NextResponse.json({ error: "Match unit not found" }, { status: 404 });
 

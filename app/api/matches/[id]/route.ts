@@ -15,9 +15,12 @@ export async function GET(
     const db = getDb();
 
     const match = db.prepare(`
-      SELECT m.*, a.name as army_name, a.point_limit, a.faction, a.faction_id
-      FROM matches m LEFT JOIN armies a ON a.id = m.army_id
-      WHERE m.id = ? AND a.user_id = ?
+      SELECT m.*, a.name as army_name, a.point_limit, a.faction, a.faction_id,
+             (a.user_id = m.user_id) AS army_owned, ou.username AS army_owner_username
+      FROM matches m
+      JOIN armies a ON a.id = m.army_id
+      LEFT JOIN users ou ON ou.id = a.user_id
+      WHERE m.id = ? AND m.user_id = ?
     `).get(id, user.id) as { army_id: number } | undefined;
     if (!match) return NextResponse.json({ error: "Match not found" }, { status: 404 });
 
@@ -61,8 +64,8 @@ export async function PUT(
     const db = getDb();
 
     const existing = db.prepare(`
-      SELECT m.id FROM matches m JOIN armies a ON a.id = m.army_id
-      WHERE m.id = ? AND a.user_id = ?
+      SELECT m.id FROM matches m
+      WHERE m.id = ? AND m.user_id = ?
     `).get(id, user.id);
     if (!existing) return NextResponse.json({ error: "Match not found" }, { status: 404 });
 
@@ -110,8 +113,8 @@ export async function DELETE(
     const db = getDb();
 
     const existing = db.prepare(`
-      SELECT m.id FROM matches m JOIN armies a ON a.id = m.army_id
-      WHERE m.id = ? AND a.user_id = ?
+      SELECT m.id FROM matches m
+      WHERE m.id = ? AND m.user_id = ?
     `).get(id, user.id);
     if (!existing) return NextResponse.json({ error: "Match not found" }, { status: 404 });
 

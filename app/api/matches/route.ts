@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import getDb from "@/lib/db";
 import { getUserFromRequest } from "@/lib/auth";
 import { allocateModelProfiles } from "@/lib/wahapedia";
+import { armyAccess } from "@/lib/armies";
 
 export async function GET(request: NextRequest) {
   const user = getUserFromRequest(request);
@@ -10,10 +11,12 @@ export async function GET(request: NextRequest) {
   try {
     const db = getDb();
     const matches = db.prepare(`
-      SELECT m.*, a.name as army_name
+      SELECT m.*, a.name as army_name,
+             CASE WHEN a.user_id = m.user_id THEN NULL ELSE ou.username END AS army_owner_username
       FROM matches m
-      LEFT JOIN armies a ON a.id = m.army_id
-      WHERE a.user_id = ?
+      JOIN armies a ON a.id = m.army_id
+      LEFT JOIN users ou ON ou.id = a.user_id
+      WHERE m.user_id = ?
       ORDER BY m.started_at DESC
     `).all(user.id);
     return NextResponse.json(matches);
@@ -34,15 +37,13 @@ export async function POST(request: NextRequest) {
 
     if (!army_id) return NextResponse.json({ error: "army_id is required" }, { status: 400 });
 
-    const army = db
-      .prepare("SELECT * FROM armies WHERE id = ? AND user_id = ?")
-      .get(army_id, user.id) as { id: number; name: string } | undefined;
-    if (!army) return NextResponse.json({ error: "Army not found" }, { status: 404 });
+    // Your own army, or one someone has shared with you.
+    if (!armyAccess(db, army_id, user.id)) return NextResponse.json({ error: "Army not found" }, { status: 404 });
 
     const matchResult = db.prepare(`
-      INSERT INTO matches (army_id, opponent, started_at, cp_start, cp_current)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(army_id, opponent || null, Date.now(), cp_start, cp_start);
+      INSERT INTO matches (army_id, user_id, opponent, started_at, cp_start, cp_current)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(army_id, user.id, opponent || null, Date.now(), cp_start, cp_start);
 
     const matchId = matchResult.lastInsertRowid;
 

@@ -61,12 +61,16 @@ function DocViewer({ doc, onBack }: { doc: Doc; onBack: () => void }) {
 export default function MatchDocsPanel({
   matchId,
   armyId,
+  canPin = true,
   notes,
   onNotesSaved,
   onClose,
 }: {
   matchId: number;
   armyId: number;
+  // False when the army is someone else's, shared with this player: they see
+  // the owner's pins but can't change them.
+  canPin?: boolean;
   notes: string | null;
   onNotesSaved: (notes: string) => void;
   onClose: () => void;
@@ -157,7 +161,7 @@ export default function MatchDocsPanel({
           <div className="text-white text-sm truncate">{doc.name}</div>
           <div className="text-faint text-xs truncate">{doc.original_filename} · {formatSize(doc.size)}</div>
         </button>
-        <button
+        {canPin && <button
           onClick={() => togglePin(doc)}
           title={pinned ? "Unpin from this army" : "Pin to this army"}
           className={`shrink-0 text-xs px-2.5 py-1 mr-2 rounded border transition-colors ${
@@ -167,7 +171,7 @@ export default function MatchDocsPanel({
           }`}
         >
           {pinned ? "Pinned" : "Pin"}
-        </button>
+        </button>}
       </li>
     );
   }
@@ -214,7 +218,11 @@ export default function MatchDocsPanel({
                 <section>
                   <h3 className="text-xs font-bold text-amber-400 mb-1.5">Pinned to this army</h3>
                   {pinnedDocs.length === 0 ? (
-                    <div className="text-faint text-xs">Pin a document below and it&apos;ll show here in every match with this army.</div>
+                    <div className="text-faint text-xs">
+                      {canPin
+                        ? <>Pin a document below and it&apos;ll show here in every match with this army.</>
+                        : "The army's owner hasn't pinned any documents you can open."}
+                    </div>
                   ) : (
                     <ul className="space-y-1.5">{pinnedDocs.map(renderDocRow)}</ul>
                   )}

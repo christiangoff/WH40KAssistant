@@ -106,6 +106,9 @@ interface Match {
   id: number;
   army_id: number;
   army_name: string | null;
+  // 0 when the army belongs to someone else and was shared with this player.
+  army_owned: number;
+  army_owner_username: string | null;
   faction: string | null;
   faction_id: number | null;
   opponent: string | null;
@@ -1227,6 +1230,9 @@ export default function MatchPage() {
               {match.army_name || `Army #${match.army_id}`}
               {match.opponent && <span className="text-gray-400 font-normal"> vs {match.opponent}</span>}
             </div>
+            {!match.army_owned && match.army_owner_username && (
+              <div className="text-faint text-xs">{match.army_owner_username}&apos;s army, shared with you</div>
+            )}
             {!isActive && (
               <div className="text-faint text-xs">Match ended {new Date(match.ended_at!).toLocaleDateString()}</div>
             )}
@@ -1529,6 +1535,7 @@ export default function MatchPage() {
         <MatchDocsPanel
           matchId={match.id}
           armyId={match.army_id}
+          canPin={!!match.army_owned}
           notes={match.notes}
           onNotesSaved={notes => setMatch(prev => prev ? { ...prev, notes } : prev)}
           onClose={() => setShowDocs(false)}

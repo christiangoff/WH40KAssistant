@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import getDb from "@/lib/db";
 import { getUserFromRequest } from "@/lib/auth";
+import { armyAccess } from "@/lib/armies";
 
 // Documents pinned to an army (rulebooks, reference sheets) — listed first in
 // the match page's Docs panel. Only the army's owner can pin, and only
 // documents they can already open (their own, or shared with them / everyone).
+// Anyone the army is shared with can see the pins (so a match they run with it
+// shows them too), filtered to the documents they themselves can open.
 
 const CAN_ACCESS_DOC = `(
   d.uploaded_by = @userId
@@ -27,7 +30,7 @@ export async function GET(
 
   try {
     const { id } = await params;
-    if (!ownsArmy(id, user.id)) return NextResponse.json({ error: "Army not found" }, { status: 404 });
+    if (!armyAccess(getDb(), id, user.id)) return NextResponse.json({ error: "Army not found" }, { status: 404 });
 
     const docs = getDb().prepare(`
       SELECT d.id, d.name, d.original_filename, d.mimetype, d.size, d.created_at, ad.pinned_at

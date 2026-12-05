@@ -118,6 +118,13 @@ function initSchema() {
   if (!mCols.find((c) => c.name === "result")) {
     database.exec(`ALTER TABLE matches ADD COLUMN result TEXT`);
   }
+  // Who is playing the match. Usually the army's owner, but anyone an army is
+  // shared with can also run a match with it, and that match is theirs alone.
+  // Older matches predate this column; they belong to the army's owner.
+  if (!mCols.find((c) => c.name === "user_id")) {
+    database.exec(`ALTER TABLE matches ADD COLUMN user_id INTEGER REFERENCES users(id)`);
+    database.exec(`UPDATE matches SET user_id = (SELECT a.user_id FROM armies a WHERE a.id = matches.army_id) WHERE user_id IS NULL`);
+  }
 
   // Migrate armies: add faction if missing
   const armyCols = database.pragma("table_info(armies)") as { name: string }[];
