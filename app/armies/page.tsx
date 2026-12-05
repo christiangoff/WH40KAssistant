@@ -437,6 +437,14 @@ export default function ArmiesPage() {
                       >
                         View
                       </Link>
+                      {army.unit_count > 0 && (
+                        <Link
+                          href={`/matches?army=${army.id}`}
+                          className="bg-red-700 hover:bg-red-600 text-white px-3 py-1.5 rounded text-sm transition-colors"
+                        >
+                          Start match
+                        </Link>
+                      )}
                     </div>
                   </div>
                 </div>

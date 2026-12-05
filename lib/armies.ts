@@ -46,3 +46,20 @@ export function armyFactionName(db: Database.Database, factionId: number | null,
   const row = db.prepare("SELECT name FROM factions WHERE id = ?").get(factionId) as { name: string } | undefined;
   return row?.name ?? fallback;
 }
+
+// Who may run a match with an army: its owner, or anyone it's shared with.
+// Returns null when the user can't use it at all.
+export function armyAccess(
+  db: Database.Database,
+  armyId: number | string,
+  userId: number
+): { owner: boolean } | null {
+  const row = db.prepare(`
+    SELECT a.user_id FROM armies a
+    WHERE a.id = ? AND (
+      a.user_id = ?
+      OR EXISTS (SELECT 1 FROM army_shares s WHERE s.army_id = a.id AND s.shared_with = ?)
+    )
+  `).get(armyId, userId, userId) as { user_id: number } | undefined;
+  return row ? { owner: row.user_id === userId } : null;
+}

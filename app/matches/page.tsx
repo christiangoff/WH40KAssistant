@@ -8,6 +8,8 @@ interface Match {
   id: number;
   army_id: number;
   army_name: string | null;
+  // Set when the match was played with someone else's army shared with you.
+  army_owner_username: string | null;
   opponent: string | null;
   started_at: number;
   ended_at: number | null;
@@ -22,9 +24,14 @@ interface Army {
   name: string;
 }
 
+interface SharedArmy extends Army {
+  owner_username: string;
+}
+
 export default function MatchesPage() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [armies, setArmies] = useState<Army[]>([]);
+  const [sharedArmies, setSharedArmies] = useState<SharedArmy[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedArmy, setSelectedArmy] = useState<number>(0);
@@ -33,22 +40,32 @@ export default function MatchesPage() {
   const [creating, setCreating] = useState(false);
 
   async function loadData() {
-    const [matchesRes, armiesRes] = await Promise.all([
+    const [matchesRes, armiesRes, sharedRes] = await Promise.all([
       fetch("/api/matches"),
       fetch("/api/armies"),
+      fetch("/api/armies/shared"),
     ]);
     const matchesData = await matchesRes.json();
     const armiesData = await armiesRes.json();
+    const sharedData = sharedRes.ok ? await sharedRes.json() : [];
+    const own: Army[] = Array.isArray(armiesData) ? armiesData : [];
+    const shared: SharedArmy[] = Array.isArray(sharedData) ? sharedData : [];
     setMatches(Array.isArray(matchesData) ? matchesData : []);
-    setArmies(Array.isArray(armiesData) ? armiesData : []);
-    if (Array.isArray(armiesData) && armiesData.length > 0) {
-      setSelectedArmy(armiesData[0].id);
-    }
+    setArmies(own);
+    setSharedArmies(shared);
     setLoading(false);
+    return [...own, ...shared];
   }
 
   useEffect(() => {
-    loadData();
+    // ?army=<id> (from "Start match" on a shared army) opens the form with
+    // that army picked; otherwise default to the first army.
+    const wanted = parseInt(new URLSearchParams(window.location.search).get("army") ?? "", 10);
+    loadData().then((all) => {
+      const pick = all.find((a) => a.id === wanted) ?? all[0];
+      if (pick) setSelectedArmy(pick.id);
+      if (pick && pick.id === wanted) setShowCreate(true);
+    });
   }, []);
 
   async function handleDelete(matchId: number) {
@@ -114,7 +131,7 @@ export default function MatchesPage() {
       {showCreate && (
         <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 mb-6">
           <h2 className="text-white font-bold mb-3">Start New Match</h2>
-          {armies.length === 0 ? (
+          {armies.length === 0 && sharedArmies.length === 0 ? (
             <p className="text-gray-400 text-sm">
               You need an army first.{" "}
               <Link href="/armies" className="text-amber-400 hover:underline">
@@ -130,9 +147,26 @@ export default function MatchesPage() {
                   onChange={(e) => setSelectedArmy(parseInt(e.target.value))}
                   className="bg-gray-800 border border-gray-700 rounded px-3 py-2 text-white text-sm focus:border-amber-500"
                 >
-                  {armies.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
+                  {sharedArmies.length === 0 ? (
+                    armies.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))
+                  ) : (
+                    <>
+                      {armies.length > 0 && (
+                        <optgroup label="Your armies">
+                          {armies.map((a) => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="Shared with you">
+                        {sharedArmies.map((a) => (
+                          <option key={a.id} value={a.id}>{a.name} (by {a.owner_username})</option>
+                        ))}
+                      </optgroup>
+                    </>
+                  )}
                 </select>
               </div>
               <div>
@@ -276,6 +310,9 @@ function MatchRow({
               <span className="text-white font-bold">
                 {match.army_name || `Army #${match.army_id}`}
               </span>
+              {match.army_owner_username && (
+                <span className="text-faint text-xs">({match.army_owner_username}&apos;s)</span>
+              )}
               {match.opponent && (
                 <span className="text-gray-400 text-sm">vs {match.opponent}</span>
               )}

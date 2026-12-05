@@ -19,8 +19,8 @@ export async function PUT(
     const db = getDb();
 
     const match = db.prepare(`
-      SELECT m.id FROM matches m JOIN armies a ON a.id = m.army_id
-      WHERE m.id = ? AND a.user_id = ?
+      SELECT m.id FROM matches m
+      WHERE m.id = ? AND m.user_id = ?
     `).get(id, user.id);
     if (!match) return NextResponse.json({ error: "Match not found" }, { status: 404 });
 
