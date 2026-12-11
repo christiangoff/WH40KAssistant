@@ -123,7 +123,7 @@ export interface UnitStats {
   army_rules?: string;
   points_per_model?: number;
   points_table: PointsEntry[];
-  /** Pricing tiers sourced from the Munitorum Field Manual (mfm.warhammer-community.com). */
+  /** Pricing tiers sourced from the Munitorum Field Manual (40k-rules.warhammer-community.com, formerly mfm.warhammer-community.com). */
   mfm_tiers?: MFMPricingTier[];
   /** Costed weapon/wargear upgrades from the MFM "WARGEAR OPTIONS" block (+N pts per copy equipped). */
   mfm_wargear?: { weapon: string; points: number }[];
