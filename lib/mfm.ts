@@ -125,6 +125,38 @@ function buildTemplateTextMap($: ReturnType<typeof cheerio.load>): Map<string, s
   return map;
 }
 
+// The site has rendered both ways: streamed (a <template id="P:N"> resolved
+// through the P:/S: map above) and, since its move to
+// 40k-rules.warhammer-community.com (Dec 2026), plain inline text. These read
+// either form so a markup flip doesn't silently zero every unit's points.
+
+// A price row's value: `<li><span>2 models</span><span>150 pts</span></li>`
+// or `<li><span>2 models</span><template id="P:N"></template></li>`.
+function rowValueText(
+  $: ReturnType<typeof cheerio.load>,
+  li: Parameters<ReturnType<typeof cheerio.load>>[0],
+  templateMap: Map<string, string>
+): string {
+  const templateId = $(li).find("template").first().attr("id");
+  if (templateId) return templateMap.get(templateId) ?? "";
+  return $(li).children("span").eq(1).text().trim();
+}
+
+// A card's unit name: its leading <template> (streamed), or its first child
+// div — plain text for most units, `<span>NAME</span><span>▼</span>` for
+// characters, whose header also carries a points-change marker.
+function cardUnitName(
+  $: ReturnType<typeof cheerio.load>,
+  card: ReturnType<ReturnType<typeof cheerio.load>>,
+  templateMap: Map<string, string>
+): string {
+  const first = card.children().first();
+  if (first.is("template")) return templateMap.get(first.attr("id") ?? "") ?? "";
+  if (!first.is("div")) return "";
+  const spans = first.children("span");
+  return (spans.length > 0 ? spans.first().text() : first.text()).trim();
+}
+
 // Parse all unit cards from the page HTML.
 // Unit pricing lists use `ul.leaders.bg-yellow`; formation enhancement lists use `ul.leaders` (no bg-yellow).
 function parseUnitsFromHTML(html: string): MFMUnitPoints[] {
@@ -151,15 +183,11 @@ function parseUnitsFromHTML(html: string): MFMUnitPoints[] {
       if (!modelMatch) return;
       const modelCount = parseInt(modelMatch[1]);
 
-      const template = $(li).find("template");
-      const templateId = template.attr("id");
-      if (!templateId) return;
-
       // A recently-changed price is prefixed with a change indicator, e.g.
       // "▲ (+5) 150 pts" — take the number immediately before "pts", not an
       // anchored match, or the whole tier gets dropped.
-      const ptsText = templateMap.get(templateId);
-      const ptsMatch = ptsText?.match(/(\d+)\s*pts?\b/i);
+      const ptsText = rowValueText($, li, templateMap);
+      const ptsMatch = ptsText.match(/(\d+)\s*pts?\b/i);
       if (!ptsMatch) return;
 
       entries.push({ models: modelCount, points: parseInt(ptsMatch[1]) });
@@ -170,10 +198,7 @@ function parseUnitsFromHTML(html: string): MFMUnitPoints[] {
     const card = $ul.closest("div.flex.flex-col.space-y-1.m-1");
     if (card.length === 0) return;
 
-    // Unit name: the card's leading <template id="P:N"> (its first child, before the
-    // tier divs) resolves through the same P:/S: map to a div containing the name.
-    const nameTemplateId = card.children("template").first().attr("id");
-    const unitName = nameTemplateId ? (templateMap.get(nameTemplateId) ?? "") : "";
+    const unitName = cardUnitName($, card, templateMap);
     if (!unitName) return;
 
     // Add tier to the unit
@@ -199,15 +224,13 @@ function parseUnitsFromHTML(html: string): MFMUnitPoints[] {
 
     const card = $div.closest("div.flex.flex-col.space-y-1.m-1");
     if (card.length === 0) return;
-    const nameTemplateId = card.children("template").first().attr("id");
-    const unitName = nameTemplateId ? (templateMap.get(nameTemplateId) ?? "") : "";
+    const unitName = cardUnitName($, card, templateMap);
     if (!unitName) return;
 
     const wargear: MFMWargearCost[] = [];
     $div.parent().find("ul.leaders li").each((_, li) => {
       const weapon = $(li).find("span").first().text().trim().replace(/^per\s+/i, "");
-      const templateId = $(li).find("template").attr("id");
-      const ptsMatch = templateId ? templateMap.get(templateId)?.match(/(\d+)\s*pts?/i) : null;
+      const ptsMatch = rowValueText($, li, templateMap).match(/(\d+)\s*pts?/i);
       if (weapon && ptsMatch) wargear.push({ weapon, points: parseInt(ptsMatch[1]) });
     });
     if (wargear.length === 0) return;
@@ -248,7 +271,7 @@ export async function fetchMFMFactionData(faction: string): Promise<MFMUnitPoint
   const slug = factionToSlug(faction);
   if (!slug) return [];
 
-  const url = `https://mfm.warhammer-community.com/en/${slug}`;
+  const url = `https://40k-rules.warhammer-community.com/en/${slug}`;
   try {
     const response = await fetch(url, {
       headers: {
@@ -310,7 +333,7 @@ export async function fetchMFMDetachments(faction: string): Promise<MFMDetachmen
   if (!slug) return [];
 
   try {
-    const response = await fetch(`https://mfm.warhammer-community.com/en/${slug}`, {
+    const response = await fetch(`https://40k-rules.warhammer-community.com/en/${slug}`, {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",

@@ -34,6 +34,35 @@ export async function buildUnitStats(wahapediaUrl: string): Promise<UnitStats> {
   return stats;
 }
 
+function hasPoints(stats: Partial<UnitStats> | null | undefined): boolean {
+  return !!(stats?.points_table?.length || stats?.mfm_tiers?.length || stats?.points_per_model);
+}
+
+// Wahapedia's 11th-edition pages carry no points, so a refresh's points come
+// entirely from the Munitorum Field Manual. If that lookup comes back empty
+// (site down, moved, or its markup changed — as in Dec 2026), keep the unit's
+// last known points rather than saving it at 0. Only for the same datasheet:
+// a unit switched to a different datasheet must not inherit the old prices.
+export function keepPreviousPointsIfMissing(db: Database.Database, unitId: number, stats: UnitStats): void {
+  if (hasPoints(stats)) return;
+  const row = db.prepare("SELECT stats_json FROM units WHERE id = ?").get(unitId) as
+    | { stats_json: string | null }
+    | undefined;
+  let prev: Partial<UnitStats> | null = null;
+  try {
+    prev = row?.stats_json ? JSON.parse(row.stats_json) : null;
+  } catch {
+    return;
+  }
+  if (!prev || !hasPoints(prev)) return;
+  if ((prev.name ?? "").trim().toLowerCase() !== (stats.name ?? "").trim().toLowerCase()) return;
+
+  stats.points_per_model = prev.points_per_model;
+  if (prev.points_table) stats.points_table = prev.points_table;
+  if (prev.mfm_tiers) stats.mfm_tiers = prev.mfm_tiers;
+  if (prev.mfm_wargear && !stats.mfm_wargear?.length) stats.mfm_wargear = prev.mfm_wargear;
+}
+
 // Saves scraped stats along with the page they came from (datasheet_url) and
 // that datasheet's catalog fingerprint at the time (datasheet_hash). The unit's
 // link is updated to that page too, so a moved datasheet's new address sticks.
@@ -70,6 +99,7 @@ export async function refreshUnitDatasheet(
 ): Promise<DatasheetResolution> {
   const resolution = resolveDatasheet(index ?? loadCatalogIndex(db), unit.wahapedia_url, unit.name ?? null);
   const stats = await scrape(resolution.url);
+  keepPreviousPointsIfMissing(db, unit.id, stats);
   persistUnitStats(db, unit.id, unit.name, stats, resolution.url, resolution.contentHash);
   return resolution;
 }
